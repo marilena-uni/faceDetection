@@ -1,31 +1,96 @@
 
-import cv2 
-face_cascade = cv2.CascadeClassifier('haarcascade_frontalface_default.xml')
+import cv2
+import numpy as np
+import time
 
-# capture frames from a camera
-cap = cv2.VideoCapture(0)
+# --------------------------------------------------
+# Configuration
+# --------------------------------------------------
 
-# loop runs if capturing has been initialized.
-while True: 
+duration = 5  # seconds
 
-    ret, img = cap.read() 
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    faces = face_cascade.detectMultiScale(gray, 1.3, 5)
+# Load Haar Cascade classifier
+cascade_path = "~/xilinx/haarcascade_frontalface_default.xml"
+face_cascade = cv2.CascadeClassifier(cascade_path)
 
-    for (x,y,w,h) in faces:
-        # To draw a rectangle in a face 
-        cv2.rectangle(img,(x,y),(x+w,y+h),(255,255,0),2) 
-        roi_gray = gray[y:y+h, x:x+w]
-        roi_color = img[y:y+h, x:x+w]
+if face_cascade.empty():
+    raise RuntimeError("Could not load Haar Cascade XML file.")
 
-    cv2.imshow('img',img)
+# Get HDMI resolution
+height = hdmi_in.mode.height
+width = hdmi_in.mode.width
 
-    k = cv2.waitKey(30) & 0xff
-    if k == 27:
-        break
+print(f"HDMI resolution: {width}x{height}")
 
-# Close the window
-cap.release()
+# Performance counters
+frame_count = 0
+total_faces = 0
 
-# De-allocate any associated memory usage
-cv2.destroyAllWindows()
+start = time.perf_counter()
+
+# --------------------------------------------------
+# Main processing loop
+# --------------------------------------------------
+
+while time.perf_counter() - start < duration:
+
+    # 1. Capture frame from HDMI input
+    inframe = hdmi_in.readframe()
+
+    try:
+        # 2. Convert input frame to grayscale
+        grayscale = cv2.cvtColor(
+            inframe,
+            cv2.COLOR_BGR2GRAY
+        )
+
+        # 3. Detect faces
+        faces = face_cascade.detectMultiScale(
+            grayscale,
+            scaleFactor=1.3,
+            minNeighbors=5
+        )
+
+        total_faces += len(faces)
+
+        # 4. Draw rectangles on the original frame
+        result = inframe.copy()
+
+        for (x, y, w, h) in faces:
+
+            cv2.rectangle(
+                result,
+                (x, y),
+                (x + w, y + h),
+                (255, 255, 0),
+                2
+            )
+
+        # 5. Send processed frame to HDMI output
+        outframe = hdmi_out.newframe()
+
+        np.copyto(outframe, result)
+
+        hdmi_out.writeframe(outframe)
+
+        frame_count += 1
+
+    finally:
+        # Release input frame buffer
+        inframe.freebuffer()
+
+
+# --------------------------------------------------
+# Performance statistics
+# --------------------------------------------------
+
+elapsed = time.perf_counter() - start
+
+fps = frame_count / elapsed
+
+print("--------------------------------")
+print(f"Frames processed: {frame_count}")
+print(f"Execution time:   {elapsed:.2f} seconds")
+print(f"Average FPS:      {fps:.2f}")
+print(f"Total faces:      {total_faces}")
+print("--------------------------------")
